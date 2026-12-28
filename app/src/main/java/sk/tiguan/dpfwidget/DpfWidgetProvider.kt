@@ -96,6 +96,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val pendingIntent = PendingIntent.getBroadcast(context, 101, intent, flags)
         alarmManager.cancel(pendingIntent)
     }
+
     @SuppressLint("MissingPermission")
     private fun runObdTask(context: Context, clearDtc: Boolean) {
         if (isBusy) return
@@ -119,8 +120,17 @@ class DpfWidgetProvider : AppWidgetProvider() {
                     it.address.equals(TARGET_MAC, ignoreCase = true)
                 } ?: adapter.getRemoteDevice(TARGET_MAC)
 
-                socket = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
-                socket.connect()
+                socket = try {
+                    val s = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+                    s.connect()
+                    s
+                } catch (_: Exception) {
+                    // Záložný spôsob pre autorádiá PX5 (priamy RFCOMM kanál 1)
+                    val m = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    val s2 = m.invoke(device, 1) as BluetoothSocket
+                    s2.connect()
+                    s2
+                }
 
                 val input = socket.inputStream
                 val output = socket.outputStream
@@ -134,7 +144,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 val ecuHeaders = listOf("7E0", "7E1", "713", "714", "715", "70E", "710", "712")
 
                 if (clearDtc) {
-                    // Štandardný OBD2 reset + UDS ClearDiagnosticInformation pre všetky VAG moduly
                     sendCmd(output, input, "ATSH 7E0", 100)
                     sendCmd(output, input, "04", 300)
                     for (hdr in ecuHeaders) {
@@ -172,8 +181,9 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 prefs.apply()
 
                 renderSavedState(context, manager, ids, null)
-            } catch (_: Exception) {
-                renderSavedState(context, manager, ids, "OFFLINE")
+            } catch (e: Exception) {
+                val errShort = (e.message ?: "ERR").take(14)
+                renderSavedState(context, manager, ids, errShort)
             } finally {
                 try { socket?.close() } catch (_: Exception) {}
                 isBusy = false
@@ -223,7 +233,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
     }
 
     private fun countUdsDtcs(resp: String): Int {
-        // Odpoveď na 19 02 08 začína 59 02 <maska>, za ktorou nasledujú 4-bajtové (8-znakové) DTC záznamy
         val idx = resp.indexOf("5902")
         if (idx < 0 || resp.length <= idx + 6) return 0
         val payload = resp.substring(idx + 6)
