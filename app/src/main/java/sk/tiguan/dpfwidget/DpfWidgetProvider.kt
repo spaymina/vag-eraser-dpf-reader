@@ -59,7 +59,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        renderSavedState(context, appWidgetManager, appWidgetIds, null)
+        renderSavedState(context, appWidgetManager, appWidgetIds, isReading = false, overrideStatus = null)
         scheduleNextAlarm(context)
         runObdTask(context.applicationContext, clearDtc = false)
     }
@@ -111,7 +111,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
         fun send(cmd: String, delayMs: Long): String
         fun close()
     }
-
     @SuppressLint("MissingPermission")
     private class BleElmLink(context: Context, device: BluetoothDevice) : ElmLink {
         private val rxQueue = LinkedBlockingQueue<String>()
@@ -278,10 +277,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
     @SuppressLint("MissingPermission")
     private fun openElmLink(context: Context, device: BluetoothDevice): ElmLink {
         try {
-            return BleElmLink(context, device)
-        } catch (_: Exception) {}
-
-        try {
             val m = device.javaClass.getMethod("createInsecureRfcommSocket", Int::class.javaPrimitiveType)
             val s1 = (m.invoke(device, 1) as BluetoothSocket).apply { connect() }
             return SppElmLink(s1)
@@ -290,6 +285,10 @@ class DpfWidgetProvider : AppWidgetProvider() {
         try {
             val s2 = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID).apply { connect() }
             return SppElmLink(s2)
+        } catch (_: Exception) {}
+
+        try {
+            return BleElmLink(context, device)
         } catch (_: Exception) {}
 
         throw IllegalStateException("CONN_FAIL")
@@ -302,8 +301,8 @@ class DpfWidgetProvider : AppWidgetProvider() {
 
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(ComponentName(context, DpfWidgetProvider::class.java))
-        val statusMsg = if (clearDtc) "MAŽEM..." else "ČÍTAM..."
-        renderSavedState(context, manager, ids, statusMsg)
+        val statusMsg = if (clearDtc) "MAŽEM..." else null
+        renderSavedState(context, manager, ids, isReading = true, overrideStatus = statusMsg)
 
         thread {
             var link: ElmLink? = null
@@ -341,17 +340,20 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 }
 
                 link.send("ATSH 7E0", 100)
-                var sootGrams = parseSootMass(link.send("22114F", 250))
+                var sootGrams = parseSootMass(link.send("22114F", 220))
                 if (sootGrams < 0.0) {
-                    sootGrams = parseSootMass(link.send("221150", 250))
+                    sootGrams = parseSootMass(link.send("221150", 220))
                 }
-                val regenResp = link.send("221156", 200)
+                val regenResp = link.send("221156", 180)
                 val isRegen = isRegenActive(regenResp)
+
+                val tempTrb = parseTempC(link.send("22114A", 180), "62114A")
+                val tempDpf = parseTempC(link.send("22114B", 180), "62114B")
 
                 var totalErrors = 0
                 for (hdr in ecuHeaders) {
                     link.send("ATSH $hdr", 80)
-                    val dtcResp = link.send("190208", 200)
+                    val dtcResp = link.send("190208", 180)
                     totalErrors += countUdsDtcs(dtcResp)
                 }
 
@@ -360,15 +362,21 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 if (sootGrams >= 0.0) {
                     prefs.putFloat("soot_grams", sootGrams.toFloat())
                 }
+                if (tempTrb > -200) {
+                    prefs.putInt("temp_trb", tempTrb)
+                }
+                if (tempDpf > -200) {
+                    prefs.putInt("temp_dpf", tempDpf)
+                }
                 prefs.putBoolean("is_regen", isRegen)
                 prefs.putInt("err_count", totalErrors)
                 prefs.putString("last_time", nowTime)
                 prefs.apply()
 
-                renderSavedState(context, manager, ids, null)
+                renderSavedState(context, manager, ids, isReading = false, overrideStatus = null)
             } catch (e: Exception) {
                 val errShort = (e.message ?: "ERR").take(14)
-                renderSavedState(context, manager, ids, errShort)
+                renderSavedState(context, manager, ids, isReading = false, overrideStatus = errShort)
             } finally {
                 try { link?.close() } catch (_: Exception) {}
                 isBusy = false
@@ -390,6 +398,14 @@ class DpfWidgetProvider : AppWidgetProvider() {
         return (raw / 100.0).coerceAtLeast(0.0)
     }
 
+    private fun parseTempC(resp: String, prefix: String): Int {
+        val idx = resp.indexOf(prefix)
+        if (idx < 0 || resp.length < idx + 10) return -999
+        val hex = resp.substring(idx + 6, idx + 10)
+        val raw = hex.toIntOrNull(16) ?: return -999
+        return ((raw / 10.0) - 273.1).toInt()
+    }
+
     private fun isRegenActive(resp: String): Boolean {
         val idx = resp.indexOf("621156")
         if (idx < 0 || resp.length < idx + 8) return false
@@ -408,22 +424,28 @@ class DpfWidgetProvider : AppWidgetProvider() {
         context: Context,
         manager: AppWidgetManager,
         ids: IntArray,
+        isReading: Boolean,
         overrideStatus: String?
     ) {
         if (ids.isEmpty()) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val grams = prefs.getFloat("soot_grams", -1f).toDouble()
+        val tempTrb = prefs.getInt("temp_trb", -999)
+        val tempDpf = prefs.getInt("temp_dpf", -999)
         val isRegen = prefs.getBoolean("is_regen", false)
         val errCount = prefs.getInt("err_count", -1)
         val lastTime = prefs.getString("last_time", "--:--") ?: "--:--"
 
+        val dpfLabelText = if (isReading) "DPF •" else "DPF"
         val pct = if (grams >= 0.0) ((grams / MAX_SOOT_GRAMS) * 100.0).toInt().coerceIn(0, 100) else -1
         val pctText = if (pct >= 0) "$pct%" else "--%"
+
+        val dpfTempStr = if (tempDpf > -200) " ${tempDpf}°" else ""
         val gramsText = when {
             overrideStatus != null -> overrideStatus
-            isRegen -> "REGEN!"
-            grams >= 0.0 -> String.format(Locale.US, "%.1f g", grams)
-            else -> "--.- g"
+            isRegen -> "REGEN!$dpfTempStr"
+            grams >= 0.0 -> String.format(Locale.US, "%.1fg%s", grams, dpfTempStr)
+            else -> "--.-g"
         }
 
         val dpfColor = when {
@@ -440,6 +462,8 @@ class DpfWidgetProvider : AppWidgetProvider() {
             else -> Color.parseColor("#94A3B8")
         }
 
+        val rightBottomText = if (tempTrb > -200) "${tempTrb}° $lastTime" else lastTime
+
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         } else {
@@ -454,13 +478,14 @@ class DpfWidgetProvider : AppWidgetProvider() {
 
         for (id in ids) {
             val views = RemoteViews(context.packageName, R.layout.dpf_widget_layout)
+            views.setTextViewText(R.id.txt_dpf_label, dpfLabelText)
             views.setTextViewText(R.id.txt_dpf_pct, pctText)
             views.setTextColor(R.id.txt_dpf_pct, dpfColor)
             views.setTextViewText(R.id.txt_dpf_grams, gramsText)
 
             views.setTextViewText(R.id.txt_err_count, errText)
             views.setTextColor(R.id.txt_err_count, errColor)
-            views.setTextViewText(R.id.txt_time, lastTime)
+            views.setTextViewText(R.id.txt_time, rightBottomText)
 
             views.setOnClickPendingIntent(R.id.zone_dpf, refreshPending)
             views.setOnClickPendingIntent(R.id.zone_err, clearPending)
