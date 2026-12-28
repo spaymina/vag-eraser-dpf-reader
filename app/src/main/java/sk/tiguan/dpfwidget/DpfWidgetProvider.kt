@@ -132,8 +132,8 @@ class DpfWidgetProvider : AppWidgetProvider() {
                     s2
                 }
 
-                val input = socket.inputStream
-                val output = socket.outputStream
+                val input = socket!!.inputStream
+                val output = socket!!.outputStream
 
                 // Rýchla inicializácia pre VW Tiguan 5N (11-bit 500k CAN)
                 sendCmd(output, input, "ATE0", 150)
