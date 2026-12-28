@@ -3,7 +3,6 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
     android:orientation="horizontal"
     android:padding="8dp">
 
@@ -49,7 +48,6 @@
         android:layout_height="match_parent"
         android:layout_marginStart="6dp"
         android:layout_weight="1"
-        android:background="@drawable/btn_clear_bg"
         android:gravity="center"
         android:orientation="vertical"
         android:padding="4dp">
