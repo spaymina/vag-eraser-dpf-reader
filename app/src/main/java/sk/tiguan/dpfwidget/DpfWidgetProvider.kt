@@ -440,7 +440,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val pct = if (grams >= 0.0) ((grams / MAX_SOOT_GRAMS) * 100.0).toInt().coerceIn(0, 100) else -1
         val pctText = if (pct >= 0) "$pct%" else "--%"
 
-        val dpfTempStr = if (tempDpf > -200) " ${tempDpf}°" else ""
+        val dpfTempStr = if (tempDpf > -200) " ${tempDpf}°" else " ($tempDpf)"
         val gramsText = when {
             overrideStatus != null -> overrideStatus
             isRegen -> "REGEN!$dpfTempStr"
@@ -462,7 +462,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
             else -> Color.parseColor("#94A3B8")
         }
 
-        val rightBottomText = if (tempTrb > -200) "${tempTrb}° $lastTime" else lastTime
+        val rightBottomText = if (tempTrb > -200) "${tempTrb}° $lastTime" else "($tempTrb) $lastTime"
 
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
