@@ -351,23 +351,21 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 val regenResp = link.send("221156", 180)
                 val isRegen = isRegenActive(regenResp)
 
-                // Sken UDS snímačov výfukových plynov pre EDC17C46 (vynechávame 1148 = vonkajšia/nasávaná teplota)
-                val egtCandidates = listOf("11B2", "11B3", "11B4", "11B5", "101E", "101F", "1020", "1021", "1149")
-                val foundTemps = mutableListOf<Pair<String, Int>>()
+                // Overený presný PID pre DPF Input na CFGC: 2211B2
+                val tempDpf = parseTempC(link.send("2211B2", 180), "6211B2")
 
-                for (pid in egtCandidates) {
+                // Susedné UDS adresy pre Turbo (pred turbodúchadlom): 11B0, 11B1, 101D
+                val trbCandidates = listOf("11B0", "11B1", "101D")
+                var tempTrb = -999
+                var pidTrb = ""
+                for (pid in trbCandidates) {
                     val t = parseTempC(link.send("22$pid", 160), "62$pid")
-                    if (t in 20..1050) {
-                        foundTemps.add(pid to t)
-                        if (foundTemps.size >= 2) break
+                    if (t in -30..1050) {
+                        tempTrb = t
+                        pidTrb = pid
+                        break
                     }
                 }
-
-                val tempDpf = foundTemps.getOrNull(0)?.second ?: -999
-                val pidDpf = foundTemps.getOrNull(0)?.first ?: ""
-
-                val tempTrb = foundTemps.getOrNull(1)?.second ?: -999
-                val pidTrb = foundTemps.getOrNull(1)?.first ?: ""
 
                 var totalErrors = 0
                 for (hdr in ecuHeaders) {
@@ -381,8 +379,9 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 if (sootGrams >= 0.0) {
                     prefs.putFloat("soot_grams", sootGrams.toFloat())
                 }
-                prefs.putInt("temp_dpf", tempDpf)
-                prefs.putString("pid_dpf", pidDpf)
+                if (tempDpf > -200) {
+                    prefs.putInt("temp_dpf", tempDpf)
+                }
                 prefs.putInt("temp_trb", tempTrb)
                 prefs.putString("pid_trb", pidTrb)
                 prefs.putBoolean("is_regen", isRegen)
@@ -451,7 +450,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val tempTrb = prefs.getInt("temp_trb", -999)
         val tempDpf = prefs.getInt("temp_dpf", -999)
         val pidTrb = prefs.getString("pid_trb", "") ?: ""
-        val pidDpf = prefs.getString("pid_dpf", "") ?: ""
         val isRegen = prefs.getBoolean("is_regen", false)
         val errCount = prefs.getInt("err_count", -1)
         val lastTime = prefs.getString("last_time", "--:--") ?: "--:--"
@@ -479,7 +477,8 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val pct = if (grams >= 0.0) ((grams / MAX_SOOT_GRAMS) * 100.0).toInt().coerceIn(0, 100) else -1
         val pctText = if (pct >= 0) "$pct%" else "--%"
 
-        val dpfTempStr = if (tempDpf > -200) " ${tempDpf}°[$pidDpf]" else ""
+        // DPF už načisto bez zátvoriek!
+        val dpfTempStr = if (tempDpf > -200) " • ${tempDpf}°" else ""
         val gramsText = when {
             overrideStatus != null && !isClearing -> overrideStatus
             isRegen -> "REGEN!$dpfTempStr"
@@ -488,20 +487,22 @@ class DpfWidgetProvider : AppWidgetProvider() {
         }
 
         val dpfColor = when {
-            isRegen || pct >= 85 -> Color.parseColor("#F43F5E")
-            pct >= 60 -> Color.parseColor("#F59E0B")
+            isRegen || pct >= 85 -> Color.parseColor("#FF6B6B")
+            pct >= 60 -> Color.parseColor("#FBBF24")
             pct >= 0 -> Color.parseColor("#38BDF8")
             else -> Color.parseColor("#64748B")
         }
 
+        val gramsColor = if (isRegen) Color.parseColor("#FF6B6B") else Color.parseColor("#94A3B8")
+
         val errText = if (errCount >= 0) "$errCount" else "-"
         val errColor = when {
-            errCount > 0 -> Color.parseColor("#F43F5E")
+            errCount > 0 -> Color.parseColor("#FF6B6B")
             errCount == 0 -> Color.parseColor("#4ADE80")
             else -> Color.parseColor("#94A3B8")
         }
 
-        val rightBottomText = if (tempTrb > -200) "${tempTrb}°[$pidTrb] $lastTime" else lastTime
+        val rightBottomText = if (tempTrb > -200) "${tempTrb}°[$pidTrb] • $lastTime" else lastTime
 
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -521,6 +522,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.txt_dpf_pct, pctText)
             views.setTextColor(R.id.txt_dpf_pct, dpfColor)
             views.setTextViewText(R.id.txt_dpf_grams, gramsText)
+            views.setTextColor(R.id.txt_dpf_grams, gramsColor)
 
             views.setTextViewText(R.id.txt_err_label, errLabelText)
             views.setTextViewText(R.id.txt_err_count, errText)
@@ -533,3 +535,4 @@ class DpfWidgetProvider : AppWidgetProvider() {
         }
     }
 }
+
