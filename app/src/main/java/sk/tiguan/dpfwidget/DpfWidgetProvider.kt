@@ -352,13 +352,19 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 val isRegen = isRegenActive(regenResp)
 
                 // Teplota TURBA (skúsi 221144, ak neodpovie tak 221145)
-                var hexTrb = extractHexPayload(link.send("221144", 180), "621144")
-                if (hexTrb == "ERR") {
-                    hexTrb = extractHexPayload(link.send("221145", 180), "621145")
+                val resp0178 = link.send("0178", 220)
+                val hexTrb = if (resp0178.contains("4178")) {
+                    resp0178.substringAfter("4178").take(6)
+                } else {
+                    extractHexPayload(link.send("2211B2", 180), "6211B2")
                 }
 
-                // Teplota DPF (pred DPF = 221146)
-                val hexDpf = extractHexPayload(link.send("221146", 180), "621146")
+                val hexDpf = if (resp0178.contains("4178") && resp0178.substringAfter("4178").length >= 10) {
+                    resp0178.substringAfter("4178").substring(4, 10)
+                } else {
+                    extractHexPayload(link.send("2211B3", 180), "6211B3")
+                }
+
 
                 var totalErrors = 0
                 for (hdr in ecuHeaders) {
@@ -424,7 +430,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         return payload.length / 8
     }
 
-    private fun renderSavedState(
+        private fun renderSavedState(
         context: Context,
         manager: AppWidgetManager,
         ids: IntArray,
@@ -440,23 +446,34 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val errCount = prefs.getInt("err_count", -1)
         val lastTime = prefs.getString("last_time", "--:--") ?: "--:--"
 
-        // Bodka PRED slovom DPF a o 40 % väčšia (RelativeSizeSpan 1.4f)
-        val dpfLabelText: CharSequence = if (isReading) {
+        val isClearing = overrideStatus == "MAŽEM..."
+
+        // Modrá bodka pred DPF pri čítaní
+        val dpfLabelText: CharSequence = if (isReading && !isClearing) {
             SpannableString("● DPF").apply {
-                setSpan(RelativeSizeSpan(1.4f), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(RelativeSizeSpan(1.25f), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(ForegroundColorSpan(Color.parseColor("#38BDF8")), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         } else {
             "DPF"
         }
 
+        // Červená bodka pred ERR pri mazaní chýb
+        val errLabelText: CharSequence = if (isReading && isClearing) {
+            SpannableString("● ERR").apply {
+                setSpan(RelativeSizeSpan(1.25f), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(Color.parseColor("#F43F5E")), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } else {
+            "ERR"
+        }
+
         val pct = if (grams >= 0.0) ((grams / MAX_SOOT_GRAMS) * 100.0).toInt().coerceIn(0, 100) else -1
         val pctText = if (pct >= 0) "$pct%" else "--%"
 
-        // Vľavo vedľa gramov = DPF teplota
         val dpfTempStr = if (hexDpf.isNotEmpty()) " [$hexDpf]" else ""
         val gramsText = when {
-            overrideStatus != null -> overrideStatus
+            overrideStatus != null && !isClearing -> overrideStatus
             isRegen -> "REGEN!$dpfTempStr"
             grams >= 0.0 -> String.format(Locale.US, "%.1fg%s", grams, dpfTempStr)
             else -> "--.-g"
@@ -476,7 +493,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
             else -> Color.parseColor("#94A3B8")
         }
 
-        // Vpravo dole vedľa času = TURBO teplota
         val rightBottomText = if (hexTrb.isNotEmpty()) "[$hexTrb] $lastTime" else lastTime
 
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -498,6 +514,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.txt_dpf_pct, dpfColor)
             views.setTextViewText(R.id.txt_dpf_grams, gramsText)
 
+            views.setTextViewText(R.id.txt_err_label, errLabelText)
             views.setTextViewText(R.id.txt_err_count, errText)
             views.setTextColor(R.id.txt_err_count, errColor)
             views.setTextViewText(R.id.txt_time, rightBottomText)
