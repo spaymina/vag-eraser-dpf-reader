@@ -111,6 +111,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         fun send(cmd: String, delayMs: Long): String
         fun close()
     }
+
     @SuppressLint("MissingPermission")
     private class BleElmLink(context: Context, device: BluetoothDevice) : ElmLink {
         private val rxQueue = LinkedBlockingQueue<String>()
@@ -129,7 +130,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
                     readyLatch.countDown()
                 }
             }
-
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     readyLatch.countDown()
@@ -293,7 +293,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
 
         throw IllegalStateException("CONN_FAIL")
     }
-
     @SuppressLint("MissingPermission")
     private fun runObdTask(context: Context, clearDtc: Boolean) {
         if (isBusy) return
@@ -347,8 +346,29 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 val regenResp = link.send("221156", 180)
                 val isRegen = isRegenActive(regenResp)
 
-                val tempTrb = parseTempC(link.send("22114A", 180), "62114A")
-                val tempDpf = parseTempC(link.send("22114B", 180), "62114B")
+                val trbCandidates = listOf("114A", "1144", "1147")
+                var tempTrb = -999
+                var foundTrbPid = ""
+                for (pid in trbCandidates) {
+                    val t = parseTempC(link.send("22$pid", 180), "62$pid")
+                    if (t > -200) {
+                        tempTrb = t
+                        foundTrbPid = pid
+                        break
+                    }
+                }
+
+                val dpfCandidates = listOf("114B", "1145", "1146", "1148")
+                var tempDpf = -999
+                var foundDpfPid = ""
+                for (pid in dpfCandidates) {
+                    val t = parseTempC(link.send("22$pid", 180), "62$pid")
+                    if (t > -200) {
+                        tempDpf = t
+                        foundDpfPid = pid
+                        break
+                    }
+                }
 
                 var totalErrors = 0
                 for (hdr in ecuHeaders) {
@@ -364,9 +384,11 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 }
                 if (tempTrb > -200) {
                     prefs.putInt("temp_trb", tempTrb)
+                    prefs.putString("pid_trb", foundTrbPid)
                 }
                 if (tempDpf > -200) {
                     prefs.putInt("temp_dpf", tempDpf)
+                    prefs.putString("pid_dpf", foundDpfPid)
                 }
                 prefs.putBoolean("is_regen", isRegen)
                 prefs.putInt("err_count", totalErrors)
@@ -432,6 +454,8 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val grams = prefs.getFloat("soot_grams", -1f).toDouble()
         val tempTrb = prefs.getInt("temp_trb", -999)
         val tempDpf = prefs.getInt("temp_dpf", -999)
+        val pidTrb = prefs.getString("pid_trb", "") ?: ""
+        val pidDpf = prefs.getString("pid_dpf", "") ?: ""
         val isRegen = prefs.getBoolean("is_regen", false)
         val errCount = prefs.getInt("err_count", -1)
         val lastTime = prefs.getString("last_time", "--:--") ?: "--:--"
@@ -440,7 +464,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val pct = if (grams >= 0.0) ((grams / MAX_SOOT_GRAMS) * 100.0).toInt().coerceIn(0, 100) else -1
         val pctText = if (pct >= 0) "$pct%" else "--%"
 
-        val dpfTempStr = if (tempDpf > -200) " ${tempDpf}°" else " ($tempDpf)"
+        val dpfTempStr = if (tempDpf > -200) " ${tempDpf}°[$pidDpf]" else " [NO_DPF]"
         val gramsText = when {
             overrideStatus != null -> overrideStatus
             isRegen -> "REGEN!$dpfTempStr"
@@ -462,7 +486,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
             else -> Color.parseColor("#94A3B8")
         }
 
-        val rightBottomText = if (tempTrb > -200) "${tempTrb}° $lastTime" else "($tempTrb) $lastTime"
+        val rightBottomText = if (tempTrb > -200) "${tempTrb}°[$pidTrb] $lastTime" else "[NO_TRB] $lastTime"
 
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
