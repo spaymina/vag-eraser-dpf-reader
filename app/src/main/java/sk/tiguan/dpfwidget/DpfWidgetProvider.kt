@@ -354,13 +354,13 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 // Overený presný PID pre DPF Input na CFGC: 2211B2
                 val tempDpf = parseTempC(link.send("2211B2", 180), "6211B2")
 
-                // Susedné UDS adresy pre Turbo (pred turbodúchadlom): 11B0, 11B1, 101D
-                val trbCandidates = listOf("1112", "1113", "1011", "1012", "1166", "1167")
+                // Všetky doteraz netestované UDS kandidáty na teplotu Turba (G235) pre EDC17C46
+                val trbCandidates = listOf("11B0", "11B1", "10F3", "1644", "1165", "101D", "11B3", "11B4")
                 var tempTrb = -999
                 var pidTrb = ""
                 for (pid in trbCandidates) {
                     val t = parseTempC(link.send("22$pid", 160), "62$pid")
-                    if (t in -30..1050) {
+                    if (t in 20..1050) {
                         tempTrb = t
                         pidTrb = pid
                         break
@@ -535,4 +535,3 @@ class DpfWidgetProvider : AppWidgetProvider() {
         }
     }
 }
-
