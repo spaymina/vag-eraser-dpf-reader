@@ -20,6 +20,10 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.SystemClock
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.widget.RemoteViews
 import java.io.InputStream
 import java.io.OutputStream
@@ -111,7 +115,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
         fun send(cmd: String, delayMs: Long): String
         fun close()
     }
-
     @SuppressLint("MissingPermission")
     private class BleElmLink(context: Context, device: BluetoothDevice) : ElmLink {
         private val rxQueue = LinkedBlockingQueue<String>()
@@ -130,6 +133,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
                     readyLatch.countDown()
                 }
             }
+
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     readyLatch.countDown()
@@ -293,6 +297,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
 
         throw IllegalStateException("CONN_FAIL")
     }
+
     @SuppressLint("MissingPermission")
     private fun runObdTask(context: Context, clearDtc: Boolean) {
         if (isBusy) return
@@ -346,29 +351,14 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 val regenResp = link.send("221156", 180)
                 val isRegen = isRegenActive(regenResp)
 
-                val trbCandidates = listOf("114A", "1144", "1147")
-                var tempTrb = -999
-                var foundTrbPid = ""
-                for (pid in trbCandidates) {
-                    val t = parseTempC(link.send("22$pid", 180), "62$pid")
-                    if (t > -200) {
-                        tempTrb = t
-                        foundTrbPid = pid
-                        break
-                    }
+                // Teplota TURBA (skúsi 221144, ak neodpovie tak 221145)
+                var hexTrb = extractHexPayload(link.send("221144", 180), "621144")
+                if (hexTrb == "ERR") {
+                    hexTrb = extractHexPayload(link.send("221145", 180), "621145")
                 }
 
-                val dpfCandidates = listOf("114B", "1145", "1146", "1148")
-                var tempDpf = -999
-                var foundDpfPid = ""
-                for (pid in dpfCandidates) {
-                    val t = parseTempC(link.send("22$pid", 180), "62$pid")
-                    if (t > -200) {
-                        tempDpf = t
-                        foundDpfPid = pid
-                        break
-                    }
-                }
+                // Teplota DPF (pred DPF = 221146)
+                val hexDpf = extractHexPayload(link.send("221146", 180), "621146")
 
                 var totalErrors = 0
                 for (hdr in ecuHeaders) {
@@ -382,14 +372,8 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 if (sootGrams >= 0.0) {
                     prefs.putFloat("soot_grams", sootGrams.toFloat())
                 }
-                if (tempTrb > -200) {
-                    prefs.putInt("temp_trb", tempTrb)
-                    prefs.putString("pid_trb", foundTrbPid)
-                }
-                if (tempDpf > -200) {
-                    prefs.putInt("temp_dpf", tempDpf)
-                    prefs.putString("pid_dpf", foundDpfPid)
-                }
+                prefs.putString("hex_trb", hexTrb)
+                prefs.putString("hex_dpf", hexDpf)
                 prefs.putBoolean("is_regen", isRegen)
                 prefs.putInt("err_count", totalErrors)
                 prefs.putString("last_time", nowTime)
@@ -420,12 +404,10 @@ class DpfWidgetProvider : AppWidgetProvider() {
         return (raw / 100.0).coerceAtLeast(0.0)
     }
 
-    private fun parseTempC(resp: String, prefix: String): Int {
+    private fun extractHexPayload(resp: String, prefix: String): String {
         val idx = resp.indexOf(prefix)
-        if (idx < 0 || resp.length < idx + 10) return -999
-        val hex = resp.substring(idx + 6, idx + 10)
-        val raw = hex.toIntOrNull(16) ?: return -999
-        return ((raw / 10.0) - 273.1).toInt()
+        if (idx < 0 || resp.length <= idx + 6) return "ERR"
+        return resp.substring(idx + 6).take(6)
     }
 
     private fun isRegenActive(resp: String): Boolean {
@@ -452,19 +434,27 @@ class DpfWidgetProvider : AppWidgetProvider() {
         if (ids.isEmpty()) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val grams = prefs.getFloat("soot_grams", -1f).toDouble()
-        val tempTrb = prefs.getInt("temp_trb", -999)
-        val tempDpf = prefs.getInt("temp_dpf", -999)
-        val pidTrb = prefs.getString("pid_trb", "") ?: ""
-        val pidDpf = prefs.getString("pid_dpf", "") ?: ""
+        val hexTrb = prefs.getString("hex_trb", "") ?: ""
+        val hexDpf = prefs.getString("hex_dpf", "") ?: ""
         val isRegen = prefs.getBoolean("is_regen", false)
         val errCount = prefs.getInt("err_count", -1)
         val lastTime = prefs.getString("last_time", "--:--") ?: "--:--"
 
-        val dpfLabelText = if (isReading) "DPF •" else "DPF"
+        // Bodka PRED slovom DPF a o 40 % väčšia (RelativeSizeSpan 1.4f)
+        val dpfLabelText: CharSequence = if (isReading) {
+            SpannableString("● DPF").apply {
+                setSpan(RelativeSizeSpan(1.4f), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(Color.parseColor("#38BDF8")), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } else {
+            "DPF"
+        }
+
         val pct = if (grams >= 0.0) ((grams / MAX_SOOT_GRAMS) * 100.0).toInt().coerceIn(0, 100) else -1
         val pctText = if (pct >= 0) "$pct%" else "--%"
 
-        val dpfTempStr = if (tempDpf > -200) " ${tempDpf}°[$pidDpf]" else " [NO_DPF]"
+        // Vľavo vedľa gramov = DPF teplota
+        val dpfTempStr = if (hexDpf.isNotEmpty()) " [$hexDpf]" else ""
         val gramsText = when {
             overrideStatus != null -> overrideStatus
             isRegen -> "REGEN!$dpfTempStr"
@@ -486,7 +476,8 @@ class DpfWidgetProvider : AppWidgetProvider() {
             else -> Color.parseColor("#94A3B8")
         }
 
-        val rightBottomText = if (tempTrb > -200) "${tempTrb}°[$pidTrb] $lastTime" else "[NO_TRB] $lastTime"
+        // Vpravo dole vedľa času = TURBO teplota
+        val rightBottomText = if (hexTrb.isNotEmpty()) "[$hexTrb] $lastTime" else lastTime
 
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
