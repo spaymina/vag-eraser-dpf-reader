@@ -298,7 +298,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         throw IllegalStateException("CONN_FAIL")
     }
 
-        @SuppressLint("MissingPermission")
+    @SuppressLint("MissingPermission")
     private fun runObdTask(context: Context, clearDtc: Boolean) {
         if (isBusy) return
         isBusy = true
@@ -351,21 +351,23 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 val regenResp = link.send("221156", 180)
                 val isRegen = isRegenActive(regenResp)
 
-                // 1. DPF Teplota cez overený príkaz 0178 (vracia presné °C)
-                val tempDpf = parseTempC(link.send("0178", 220), "4178")
+                // Sken UDS snímačov výfukových plynov pre EDC17C46 (vynechávame 1148 = vonkajšia/nasávaná teplota)
+                val egtCandidates = listOf("11B2", "11B3", "11B4", "11B5", "101E", "101F", "1020", "1021", "1149")
+                val foundTemps = mutableListOf<Pair<String, Int>>()
 
-                // 2. Hľadanie snímača Turba v bloku EDC17C46
-                val trbCandidates = listOf("1141", "1142", "1143", "1148", "1149", "101F")
-                var tempTrb = -999
-                var foundTrbPid = ""
-                for (pid in trbCandidates) {
+                for (pid in egtCandidates) {
                     val t = parseTempC(link.send("22$pid", 160), "62$pid")
-                    if (t in -30..1050) {
-                        tempTrb = t
-                        foundTrbPid = pid
-                        break
+                    if (t in 20..1050) {
+                        foundTemps.add(pid to t)
+                        if (foundTemps.size >= 2) break
                     }
                 }
+
+                val tempDpf = foundTemps.getOrNull(0)?.second ?: -999
+                val pidDpf = foundTemps.getOrNull(0)?.first ?: ""
+
+                val tempTrb = foundTemps.getOrNull(1)?.second ?: -999
+                val pidTrb = foundTemps.getOrNull(1)?.first ?: ""
 
                 var totalErrors = 0
                 for (hdr in ecuHeaders) {
@@ -379,15 +381,10 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 if (sootGrams >= 0.0) {
                     prefs.putFloat("soot_grams", sootGrams.toFloat())
                 }
-                if (tempDpf > -200) {
-                    prefs.putInt("temp_dpf", tempDpf)
-                }
-                if (tempTrb > -200) {
-                    prefs.putInt("temp_trb", tempTrb)
-                    prefs.putString("pid_trb", foundTrbPid)
-                } else {
-                    prefs.putInt("temp_trb", -999)
-                }
+                prefs.putInt("temp_dpf", tempDpf)
+                prefs.putString("pid_dpf", pidDpf)
+                prefs.putInt("temp_trb", tempTrb)
+                prefs.putString("pid_trb", pidTrb)
                 prefs.putBoolean("is_regen", isRegen)
                 prefs.putInt("err_count", totalErrors)
                 prefs.putString("last_time", nowTime)
@@ -454,6 +451,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val tempTrb = prefs.getInt("temp_trb", -999)
         val tempDpf = prefs.getInt("temp_dpf", -999)
         val pidTrb = prefs.getString("pid_trb", "") ?: ""
+        val pidDpf = prefs.getString("pid_dpf", "") ?: ""
         val isRegen = prefs.getBoolean("is_regen", false)
         val errCount = prefs.getInt("err_count", -1)
         val lastTime = prefs.getString("last_time", "--:--") ?: "--:--"
@@ -481,8 +479,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val pct = if (grams >= 0.0) ((grams / MAX_SOOT_GRAMS) * 100.0).toInt().coerceIn(0, 100) else -1
         val pctText = if (pct >= 0) "$pct%" else "--%"
 
-        // Vľavo už čistá teplota DPF v °C (napr. 14.2g 79°)
-        val dpfTempStr = if (tempDpf > -200) " ${tempDpf}°" else ""
+        val dpfTempStr = if (tempDpf > -200) " ${tempDpf}°[$pidDpf]" else ""
         val gramsText = when {
             overrideStatus != null && !isClearing -> overrideStatus
             isRegen -> "REGEN!$dpfTempStr"
@@ -504,7 +501,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
             else -> Color.parseColor("#94A3B8")
         }
 
-        // Vpravo teplota Turba + jej nájdený PID (keď ho potvrdíš, zátvorku vymažeme)
         val rightBottomText = if (tempTrb > -200) "${tempTrb}°[$pidTrb] $lastTime" else lastTime
 
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -534,6 +530,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.zone_dpf, refreshPending)
             views.setOnClickPendingIntent(R.id.zone_err, clearPending)
             manager.updateAppWidget(id, views)
-            }
         }
     }
+}
