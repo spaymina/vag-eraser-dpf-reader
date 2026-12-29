@@ -355,7 +355,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 val tempDpf = parseTempC(link.send("2211B2", 180), "6211B2")
 
                 // Susedné UDS adresy pre Turbo (pred turbodúchadlom): 11B0, 11B1, 101D
-                val trbCandidates = listOf("11B0", "11B1", "101D")
+                val trbCandidates = listOf("1112", "1113", "1011", "1012", "1166", "1167")
                 var tempTrb = -999
                 var pidTrb = ""
                 for (pid in trbCandidates) {
