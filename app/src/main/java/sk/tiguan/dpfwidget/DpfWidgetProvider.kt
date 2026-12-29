@@ -298,7 +298,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         throw IllegalStateException("CONN_FAIL")
     }
 
-    @SuppressLint("MissingPermission")
+        @SuppressLint("MissingPermission")
     private fun runObdTask(context: Context, clearDtc: Boolean) {
         if (isBusy) return
         isBusy = true
@@ -351,20 +351,21 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 val regenResp = link.send("221156", 180)
                 val isRegen = isRegenActive(regenResp)
 
-                // Teplota TURBA (skúsi 221144, ak neodpovie tak 221145)
-                val resp0178 = link.send("0178", 220)
-                val hexTrb = if (resp0178.contains("4178")) {
-                    resp0178.substringAfter("4178").take(6)
-                } else {
-                    extractHexPayload(link.send("2211B2", 180), "6211B2")
-                }
+                // 1. DPF Teplota cez overený príkaz 0178 (vracia presné °C)
+                val tempDpf = parseTempC(link.send("0178", 220), "4178")
 
-                val hexDpf = if (resp0178.contains("4178") && resp0178.substringAfter("4178").length >= 10) {
-                    resp0178.substringAfter("4178").substring(4, 10)
-                } else {
-                    extractHexPayload(link.send("2211B3", 180), "6211B3")
+                // 2. Hľadanie snímača Turba v bloku EDC17C46
+                val trbCandidates = listOf("1141", "1142", "1143", "1148", "1149", "101F")
+                var tempTrb = -999
+                var foundTrbPid = ""
+                for (pid in trbCandidates) {
+                    val t = parseTempC(link.send("22$pid", 160), "62$pid")
+                    if (t in -30..1050) {
+                        tempTrb = t
+                        foundTrbPid = pid
+                        break
+                    }
                 }
-
 
                 var totalErrors = 0
                 for (hdr in ecuHeaders) {
@@ -378,8 +379,15 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 if (sootGrams >= 0.0) {
                     prefs.putFloat("soot_grams", sootGrams.toFloat())
                 }
-                prefs.putString("hex_trb", hexTrb)
-                prefs.putString("hex_dpf", hexDpf)
+                if (tempDpf > -200) {
+                    prefs.putInt("temp_dpf", tempDpf)
+                }
+                if (tempTrb > -200) {
+                    prefs.putInt("temp_trb", tempTrb)
+                    prefs.putString("pid_trb", foundTrbPid)
+                } else {
+                    prefs.putInt("temp_trb", -999)
+                }
                 prefs.putBoolean("is_regen", isRegen)
                 prefs.putInt("err_count", totalErrors)
                 prefs.putString("last_time", nowTime)
@@ -410,10 +418,13 @@ class DpfWidgetProvider : AppWidgetProvider() {
         return (raw / 100.0).coerceAtLeast(0.0)
     }
 
-    private fun extractHexPayload(resp: String, prefix: String): String {
+    private fun parseTempC(resp: String, prefix: String): Int {
         val idx = resp.indexOf(prefix)
-        if (idx < 0 || resp.length <= idx + 6) return "ERR"
-        return resp.substring(idx + 6).take(6)
+        val start = idx + prefix.length
+        if (idx < 0 || resp.length < start + 4) return -999
+        val hex = resp.substring(start, start + 4)
+        val raw = hex.toIntOrNull(16) ?: return -999
+        return ((raw / 10.0) - 273.1).toInt()
     }
 
     private fun isRegenActive(resp: String): Boolean {
@@ -430,7 +441,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         return payload.length / 8
     }
 
-        private fun renderSavedState(
+    private fun renderSavedState(
         context: Context,
         manager: AppWidgetManager,
         ids: IntArray,
@@ -440,15 +451,15 @@ class DpfWidgetProvider : AppWidgetProvider() {
         if (ids.isEmpty()) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val grams = prefs.getFloat("soot_grams", -1f).toDouble()
-        val hexTrb = prefs.getString("hex_trb", "") ?: ""
-        val hexDpf = prefs.getString("hex_dpf", "") ?: ""
+        val tempTrb = prefs.getInt("temp_trb", -999)
+        val tempDpf = prefs.getInt("temp_dpf", -999)
+        val pidTrb = prefs.getString("pid_trb", "") ?: ""
         val isRegen = prefs.getBoolean("is_regen", false)
         val errCount = prefs.getInt("err_count", -1)
         val lastTime = prefs.getString("last_time", "--:--") ?: "--:--"
 
         val isClearing = overrideStatus == "MAŽEM..."
 
-        // Modrá bodka pred DPF pri čítaní
         val dpfLabelText: CharSequence = if (isReading && !isClearing) {
             SpannableString("● DPF").apply {
                 setSpan(RelativeSizeSpan(1.25f), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -458,7 +469,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
             "DPF"
         }
 
-        // Červená bodka pred ERR pri mazaní chýb
         val errLabelText: CharSequence = if (isReading && isClearing) {
             SpannableString("● ERR").apply {
                 setSpan(RelativeSizeSpan(1.25f), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -471,7 +481,8 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val pct = if (grams >= 0.0) ((grams / MAX_SOOT_GRAMS) * 100.0).toInt().coerceIn(0, 100) else -1
         val pctText = if (pct >= 0) "$pct%" else "--%"
 
-        val dpfTempStr = if (hexDpf.isNotEmpty()) " [$hexDpf]" else ""
+        // Vľavo už čistá teplota DPF v °C (napr. 14.2g 79°)
+        val dpfTempStr = if (tempDpf > -200) " ${tempDpf}°" else ""
         val gramsText = when {
             overrideStatus != null && !isClearing -> overrideStatus
             isRegen -> "REGEN!$dpfTempStr"
@@ -493,7 +504,8 @@ class DpfWidgetProvider : AppWidgetProvider() {
             else -> Color.parseColor("#94A3B8")
         }
 
-        val rightBottomText = if (hexTrb.isNotEmpty()) "[$hexTrb] $lastTime" else lastTime
+        // Vpravo teplota Turba + jej nájdený PID (keď ho potvrdíš, zátvorku vymažeme)
+        val rightBottomText = if (tempTrb > -200) "${tempTrb}°[$pidTrb] $lastTime" else lastTime
 
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -522,6 +534,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.zone_dpf, refreshPending)
             views.setOnClickPendingIntent(R.id.zone_err, clearPending)
             manager.updateAppWidget(id, views)
+            }
         }
     }
-}
