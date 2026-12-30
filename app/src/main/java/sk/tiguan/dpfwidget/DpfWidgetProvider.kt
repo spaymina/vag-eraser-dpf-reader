@@ -354,18 +354,51 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 // Overený presný PID pre DPF Input na CFGC: 2211B2
                 val tempDpf = parseTempC(link.send("2211B2", 180), "6211B2")
 
-                // Všetky doteraz netestované UDS kandidáty na teplotu Turba (G235) pre EDC17C46
-                val trbCandidates = listOf("11B0", "11B1", "10F3", "1644", "1165", "101D", "11B3", "11B4")
                 var tempTrb = -999
                 var pidTrb = ""
-                for (pid in trbCandidates) {
-                    val t = parseTempC(link.send("22$pid", 160), "62$pid")
-                    if (t in 20..1050) {
-                        tempTrb = t
-                        pidTrb = pid
-                        break
+                val foundList = mutableListOf<String>()
+
+                // 1. Štandardný OBD-II PID 013C (Catalyst Temp B1S1 -> G235)
+                val resp3C = link.send("013C", 150)
+                val idx3C = resp3C.indexOf("413C")
+                if (idx3C >= 0 && resp3C.length >= idx3C + 8) {
+                    val raw = resp3C.substring(idx3C + 4, idx3C + 8).toIntOrNull(16)
+                    if (raw != null) {
+                        val t = ((raw / 10.0) - 40.0).toInt()
+                        if (t in -15..1050) foundList.add("013C:$t°")
                     }
                 }
+
+                // 2. Štandardný OBD-II PID 0178 (EGT Bank 1 Sensor 1)
+                val resp78 = link.send("0178", 180)
+                val idx78 = resp78.indexOf("4178")
+                if (idx78 >= 0 && resp78.length >= idx78 + 10) {
+                    val raw = resp78.substring(idx78 + 6, idx78 + 10).toIntOrNull(16)
+                    if (raw != null) {
+                        val t = ((raw / 10.0) - 40.0).toInt()
+                        if (t in -15..1050) foundList.add("0178:$t°")
+                    }
+                }
+
+                // 3. Sken UDS teplotných registrov v blokoch 10E0..11C5 (okrem 11B2)
+                val ranges = listOf(0x10E0..0x1110, 0x1160..0x11C5)
+                for (range in ranges) {
+                    for (idInt in range) {
+                        val hexPid = String.format(Locale.US, "%04X", idInt)
+                        if (hexPid == "11B2") continue
+                        val resp = link.send("22$hexPid", 90)
+                        val t = parseTempC(resp, "62$hexPid")
+                        if (t in -15..1050) {
+                            foundList.add("$hexPid:$t°")
+                        }
+                    }
+                }
+
+                if (foundList.isNotEmpty()) {
+                    pidTrb = foundList.joinToString(" ")
+                    tempTrb = 1
+                }
+
 
                 var totalErrors = 0
                 for (hdr in ecuHeaders) {
@@ -478,13 +511,15 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val pctText = if (pct >= 0) "$pct%" else "--%"
 
         // DPF už načisto bez zátvoriek!
-        val dpfTempStr = if (tempDpf > -200) " • ${tempDpf}°" else ""
-        val gramsText = when {
-            overrideStatus != null && !isClearing -> overrideStatus
-            isRegen -> "REGEN!$dpfTempStr"
-            grams >= 0.0 -> String.format(Locale.US, "%.1fg%s", grams, dpfTempStr)
-            else -> "--.-g"
-        }
+        // val dpfTempStr = if (tempDpf > -200) " • ${tempDpf}°" else ""
+        // val gramsText = when {
+        //     overrideStatus != null && !isClearing -> overrideStatus
+        //     isRegen -> "REGEN!$dpfTempStr"
+        //     grams >= 0.0 -> String.format(Locale.US, "%.1fg%s", grams, dpfTempStr)
+        //     else -> "--.-g"
+        // }
+        // Vrátiť nad miesto pod
+        val gramsText = if (pidTrb.isNotEmpty()) pidTrb else "NONE"
 
         val dpfColor = when {
             isRegen || pct >= 85 -> Color.parseColor("#FF6B6B")
@@ -502,7 +537,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
             else -> Color.parseColor("#94A3B8")
         }
 
-        val rightBottomText = if (tempTrb > -200) "${tempTrb}°[$pidTrb] • $lastTime" else lastTime
+        val rightBottomText = if (pidTrb.isNotEmpty()) pidTrb else "NONE • $lastTime"
 
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
