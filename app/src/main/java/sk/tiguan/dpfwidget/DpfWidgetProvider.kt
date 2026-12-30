@@ -90,8 +90,12 @@ class DpfWidgetProvider : AppWidgetProvider() {
             PendingIntent.FLAG_UPDATE_CURRENT
         }
         val pendingIntent = PendingIntent.getBroadcast(context, 101, intent, flags)
-        val triggerAt = SystemClock.elapsedRealtime() + 120_000L
-        alarmManager.set(AlarmManager.ELAPSED_REALTIME, triggerAt, pendingIntent)
+        val triggerAt = SystemClock.elapsedRealtime() + 10_000L
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pendingIntent)
+        } else {
+            alarmManager.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pendingIntent)
+        }
     }
 
     private fun cancelAlarm(context: Context) {
@@ -388,15 +392,27 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 val tempDpf = parseTempC(link.send("2211B2", 180), "6211B2")
                 val tempTrb = parseTempC(link.send("2210FB", 180), "6210FB")
 
-                var totalErrors = 0
-                for (hdr in ecuHeaders) {
-                    link.send("ATSH $hdr", 80)
-                    val dtcResp = link.send("190208", 180)
-                    totalErrors += countUdsDtcs(dtcResp)
+                val readPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val lastErrCheck = readPrefs.getLong("last_err_check", 0L)
+                val nowMs = System.currentTimeMillis()
+                val shouldCheckErrors = clearDtc || (nowMs - lastErrCheck >= 300_000L)
+
+                var totalErrors = readPrefs.getInt("err_count", -1)
+                if (shouldCheckErrors) {
+                    totalErrors = 0
+                    for (hdr in ecuHeaders) {
+                        link.send("ATSH $hdr", 80)
+                        val dtcResp = link.send("190208", 180)
+                        totalErrors += countUdsDtcs(dtcResp)
+                    }
                 }
 
                 val nowTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                val prefs = readPrefs.edit()
+                if (shouldCheckErrors) {
+                    prefs.putLong("last_err_check", nowMs)
+                }
+
                 if (sootGrams >= 0.0) {
                     prefs.putFloat("soot_grams", sootGrams.toFloat())
                 }
