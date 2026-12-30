@@ -107,7 +107,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val pendingIntent = PendingIntent.getBroadcast(context, 101, intent, flags)
         alarmManager.cancel(pendingIntent)
     }
-
     private fun startPulseAnimation(context: Context, isClearing: Boolean) {
         thread {
             val manager = AppWidgetManager.getInstance(context)
@@ -236,7 +235,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 rxQueue.offer(String(value, Charsets.US_ASCII))
             }
         }
-
         init {
             gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
@@ -333,7 +331,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
 
         throw IllegalStateException("CONN_FAIL")
     }
-
     @SuppressLint("MissingPermission")
     private fun runObdTask(context: Context, clearDtc: Boolean) {
         if (isBusy) return
@@ -368,7 +365,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 link.send("ATH0", 100)
                 link.send("ATSP6", 150)
 
-                val ecuHeaders = listOf("7E0", "7E1", "713", "714", "715", "70E", "710", "712")
+                val ecuHeaders = listOf("7E0", "7E1", "713", "70E", "714", "715", "710", "712", "740", "74C")
 
                 if (clearDtc) {
                     link.send("ATSH 7E0", 100)
@@ -388,10 +385,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 val regenResp = link.send("221156", 180)
                 val isRegen = isRegenActive(regenResp)
 
-                // Overený presný PID pre DPF Input na CFGC: 2211B2
                 val tempDpf = parseTempC(link.send("2211B2", 180), "6211B2")
-
-                // Overený presný PID pre teplotu pred turbom (G235) na CFGC: 2210FB
                 val tempTrb = parseTempC(link.send("2210FB", 180), "6210FB")
 
                 var totalErrors = 0
@@ -466,6 +460,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val payload = resp.substring(idx + 6)
         return payload.length / 8
     }
+
     private fun renderSavedState(
         context: Context,
         manager: AppWidgetManager,
@@ -484,7 +479,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
 
         val isClearing = overrideStatus == "MAŽEM..."
 
-        // --- 1. STĹPEC: DPF ---
         val dpfLabelColor = if (isReading && !isClearing) {
             Color.parseColor("#FBBF24")
         } else {
@@ -510,7 +504,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
         }
         val gramsColor = if (isRegen) Color.parseColor("#FF6B6B") else Color.parseColor("#94A3B8")
 
-        // --- 2. STĹPEC: TURBO (G235) ---
         val turboTempText = if (tempTrb > -200) "${tempTrb}°" else "--°"
         val turboColor = when {
             tempTrb >= 750 -> Color.parseColor("#FF6B6B")
@@ -519,7 +512,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
             else -> Color.parseColor("#64748B")
         }
 
-        // --- 3. STĹPEC: ERR ---
         val errLabelColor = if (isReading && isClearing) {
             Color.parseColor("#FF6B6B")
         } else {
@@ -548,7 +540,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
         for (id in ids) {
             val views = RemoteViews(context.packageName, R.layout.dpf_widget_layout)
 
-            // DPF
             views.setTextViewText(R.id.txt_dpf_label, "DPF")
             views.setTextColor(R.id.txt_dpf_label, dpfLabelColor)
             views.setTextViewText(R.id.txt_dpf_pct, pctText)
@@ -557,12 +548,10 @@ class DpfWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.txt_dpf_grams, gramsColor)
             views.setTextViewTextSize(R.id.txt_dpf_label, TypedValue.COMPLEX_UNIT_SP, 12f)
 
-            // TURBO
             views.setTextViewText(R.id.txt_turbo_temp, turboTempText)
             views.setTextColor(R.id.txt_turbo_temp, turboColor)
             views.setTextViewText(R.id.txt_turbo_sub, "G235")
 
-            // ERR
             views.setTextViewText(R.id.txt_err_label, "ERR")
             views.setTextColor(R.id.txt_err_label, errLabelColor)
             views.setTextViewText(R.id.txt_err_count, errText)
@@ -570,7 +559,6 @@ class DpfWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.txt_time, lastTime)
             views.setTextViewTextSize(R.id.txt_err_label, TypedValue.COMPLEX_UNIT_SP, 12f)
 
-            // Kliknutia
             views.setOnClickPendingIntent(R.id.zone_dpf, refreshPending)
             views.setOnClickPendingIntent(R.id.zone_turbo, refreshPending)
             views.setOnClickPendingIntent(R.id.zone_err, clearPending)
