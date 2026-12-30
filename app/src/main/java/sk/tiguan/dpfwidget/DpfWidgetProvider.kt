@@ -20,10 +20,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.SystemClock
-import android.text.Spannable
-import android.text.SpannableString
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
+import android.util.TypedValue
 import android.widget.RemoteViews
 import java.io.InputStream
 import java.io.OutputStream
@@ -109,6 +106,44 @@ class DpfWidgetProvider : AppWidgetProvider() {
         }
         val pendingIntent = PendingIntent.getBroadcast(context, 101, intent, flags)
         alarmManager.cancel(pendingIntent)
+    }
+
+    private fun startPulseAnimation(context: Context, isClearing: Boolean) {
+        thread {
+            val manager = AppWidgetManager.getInstance(context)
+            var step = 0
+            while (isBusy) {
+                val ids = manager.getAppWidgetIds(ComponentName(context, DpfWidgetProvider::class.java))
+                if (ids.isEmpty()) break
+
+                val isBright = (step % 2 == 0)
+                val pulseColor = if (isClearing) {
+                    if (isBright) Color.parseColor("#FF6B6B") else Color.parseColor("#991B1B")
+                } else {
+                    if (isBright) Color.parseColor("#FBBF24") else Color.parseColor("#92400E")
+                }
+                val pulseSize = if (isBright) 13.5f else 12.0f
+
+                for (id in ids) {
+                    val views = RemoteViews(context.packageName, R.layout.dpf_widget_layout)
+                    if (isClearing) {
+                        views.setTextColor(R.id.txt_err_label, pulseColor)
+                        views.setTextViewTextSize(R.id.txt_err_label, TypedValue.COMPLEX_UNIT_SP, pulseSize)
+                    } else {
+                        views.setTextColor(R.id.txt_dpf_label, pulseColor)
+                        views.setTextViewTextSize(R.id.txt_dpf_label, TypedValue.COMPLEX_UNIT_SP, pulseSize)
+                    }
+                    manager.partiallyUpdateAppWidget(id, views)
+                }
+
+                step++
+                try {
+                    Thread.sleep(400)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }
     }
 
     private interface ElmLink {
@@ -242,7 +277,8 @@ class DpfWidgetProvider : AppWidgetProvider() {
             }
             return sb.toString().replace(">", "").replace("\r", "").replace("\n", "").trim()
         }
-                override fun close() {
+
+        override fun close() {
             try { gatt?.disconnect() } catch (_: Exception) {}
             try { gatt?.close() } catch (_: Exception) {}
             gatt = null
@@ -307,6 +343,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val ids = manager.getAppWidgetIds(ComponentName(context, DpfWidgetProvider::class.java))
         val statusMsg = if (clearDtc) "MAŽEM..." else null
         renderSavedState(context, manager, ids, isReading = true, overrideStatus = statusMsg)
+        startPulseAnimation(context, clearDtc)
 
         thread {
             var link: ElmLink? = null
@@ -380,8 +417,10 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 prefs.putString("last_time", nowTime)
                 prefs.apply()
 
+                isBusy = false
                 renderSavedState(context, manager, ids, isReading = false, overrideStatus = null)
             } catch (e: Exception) {
+                isBusy = false
                 val errShort = (e.message ?: "ERR").take(14)
                 renderSavedState(context, manager, ids, isReading = false, overrideStatus = errShort)
             } finally {
@@ -427,7 +466,7 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val payload = resp.substring(idx + 6)
         return payload.length / 8
     }
-        private fun renderSavedState(
+    private fun renderSavedState(
         context: Context,
         manager: AppWidgetManager,
         ids: IntArray,
@@ -446,13 +485,10 @@ class DpfWidgetProvider : AppWidgetProvider() {
         val isClearing = overrideStatus == "MAŽEM..."
 
         // --- 1. STĹPEC: DPF ---
-        val dpfLabelText: CharSequence = if (isReading && !isClearing) {
-            SpannableString("● DPF").apply {
-                setSpan(RelativeSizeSpan(1.25f), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(ForegroundColorSpan(Color.parseColor("#38BDF8")), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
+        val dpfLabelColor = if (isReading && !isClearing) {
+            Color.parseColor("#FBBF24")
         } else {
-            "DPF"
+            Color.parseColor("#94A3B8")
         }
 
         val pct = if (grams >= 0.0) ((grams / MAX_SOOT_GRAMS) * 100.0).toInt().coerceIn(0, 100) else -1
@@ -484,13 +520,10 @@ class DpfWidgetProvider : AppWidgetProvider() {
         }
 
         // --- 3. STĹPEC: ERR ---
-        val errLabelText: CharSequence = if (isReading && isClearing) {
-            SpannableString("● ERR").apply {
-                setSpan(RelativeSizeSpan(1.25f), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(ForegroundColorSpan(Color.parseColor("#F43F5E")), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
+        val errLabelColor = if (isReading && isClearing) {
+            Color.parseColor("#FF6B6B")
         } else {
-            "ERR"
+            Color.parseColor("#94A3B8")
         }
 
         val errText = if (errCount >= 0) "$errCount" else "-"
@@ -516,11 +549,13 @@ class DpfWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.dpf_widget_layout)
 
             // DPF
-            views.setTextViewText(R.id.txt_dpf_label, dpfLabelText)
+            views.setTextViewText(R.id.txt_dpf_label, "DPF")
+            views.setTextColor(R.id.txt_dpf_label, dpfLabelColor)
             views.setTextViewText(R.id.txt_dpf_pct, pctText)
             views.setTextColor(R.id.txt_dpf_pct, dpfColor)
             views.setTextViewText(R.id.txt_dpf_grams, gramsText)
             views.setTextColor(R.id.txt_dpf_grams, gramsColor)
+            views.setTextViewTextSize(R.id.txt_dpf_label, TypedValue.COMPLEX_UNIT_SP, 12f)
 
             // TURBO
             views.setTextViewText(R.id.txt_turbo_temp, turboTempText)
@@ -528,10 +563,12 @@ class DpfWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.txt_turbo_sub, "G235")
 
             // ERR
-            views.setTextViewText(R.id.txt_err_label, errLabelText)
+            views.setTextViewText(R.id.txt_err_label, "ERR")
+            views.setTextColor(R.id.txt_err_label, errLabelColor)
             views.setTextViewText(R.id.txt_err_count, errText)
             views.setTextColor(R.id.txt_err_count, errColor)
             views.setTextViewText(R.id.txt_time, lastTime)
+            views.setTextViewTextSize(R.id.txt_err_label, TypedValue.COMPLEX_UNIT_SP, 12f)
 
             // Kliknutia
             views.setOnClickPendingIntent(R.id.zone_dpf, refreshPending)
