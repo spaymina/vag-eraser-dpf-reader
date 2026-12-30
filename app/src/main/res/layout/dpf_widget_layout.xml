@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="horizontal"
-    android:padding="8dp">
+    android:padding="6dp">
 
     <!-- 1. STĹPEC: DPF -->
     <LinearLayout
@@ -12,35 +12,39 @@
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
+        android:background="#1AFFFFFF"
         android:gravity="center"
         android:orientation="vertical"
-        android:padding="4dp">
+        android:padding="2dp">
 
         <TextView
             android:id="@+id/txt_dpf_label"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="18dp"
+            android:gravity="center"
             android:text="DPF"
             android:textColor="#94A3B8"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/txt_dpf_pct"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:includeFontPadding="false"
             android:text="--%"
             android:textColor="#38BDF8"
-            android:textSize="22sp"
+            android:textSize="29sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/txt_dpf_grams"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:maxLines="1"
             android:text="--.- g"
             android:textColor="#CBD5E1"
-            android:textSize="10sp" />
+            android:textSize="13sp" />
     </LinearLayout>
 
     <!-- 2. STĹPEC: TURBO (G235) -->
@@ -50,9 +54,10 @@
         android:layout_height="match_parent"
         android:layout_marginStart="6dp"
         android:layout_weight="1"
+        android:background="#1AFFFFFF"
         android:gravity="center"
         android:orientation="vertical"
-        android:padding="4dp">
+        android:padding="2dp">
 
         <TextView
             android:id="@+id/txt_turbo_label"
@@ -60,25 +65,27 @@
             android:layout_height="wrap_content"
             android:text="TURBO"
             android:textColor="#94A3B8"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/txt_turbo_temp"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:includeFontPadding="false"
             android:text="--°"
-            android:textColor="#F8FAFC"
-            android:textSize="22sp"
+            android:textColor="#38BDF8"
+            android:textSize="29sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/txt_turbo_sub"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:maxLines="1"
             android:text="G235"
             android:textColor="#94A3B8"
-            android:textSize="10sp" />
+            android:textSize="13sp" />
     </LinearLayout>
 
     <!-- 3. STĹPEC: ERR -->
@@ -88,35 +95,39 @@
         android:layout_height="match_parent"
         android:layout_marginStart="6dp"
         android:layout_weight="1"
+        android:background="#1AFFFFFF"
         android:gravity="center"
         android:orientation="vertical"
-        android:padding="4dp">
+        android:padding="2dp">
 
         <TextView
             android:id="@+id/txt_err_label"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="18dp"
+            android:gravity="center"
             android:text="ERR"
             android:textColor="#94A3B8"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/txt_err_count"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:includeFontPadding="false"
             android:text="-"
             android:textColor="#4ADE80"
-            android:textSize="22sp"
+            android:textSize="29sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/txt_time"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:maxLines="1"
             android:text="--:--"
             android:textColor="#94A3B8"
-            android:textSize="10sp" />
+            android:textSize="13sp" />
     </LinearLayout>
 
 </LinearLayout>
