@@ -6,6 +6,7 @@
     android:orientation="horizontal"
     android:padding="8dp">
 
+    <!-- 1. STĹPEC: DPF -->
     <LinearLayout
         android:id="@+id/zone_dpf"
         android:layout_width="0dp"
@@ -42,6 +43,45 @@
             android:textSize="10sp" />
     </LinearLayout>
 
+    <!-- 2. STĹPEC: TURBO (G235) -->
+    <LinearLayout
+        android:id="@+id/zone_turbo"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="6dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="4dp">
+
+        <TextView
+            android:id="@+id/txt_turbo_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="TURBO"
+            android:textColor="#94A3B8"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/txt_turbo_temp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="--°"
+            android:textColor="#F8FAFC"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/txt_turbo_sub"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="G235"
+            android:textColor="#94A3B8"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- 3. STĹPEC: ERR -->
     <LinearLayout
         android:id="@+id/zone_err"
         android:layout_width="0dp"
