@@ -368,8 +368,8 @@ class DpfWidgetProvider : AppWidgetProvider() {
                 link.send("ATS0", 100)
                 link.send("ATH0", 100)
                 link.send("ATSP6", 150)
-
-                val ecuHeaders = listOf("7E0", "7E1", "713", "70E", "714", "715", "710", "712", "740", "74C")
+                
+                val ecuHeaders = listOf("7E0", "7E1", "713", "70E", "714", "715", "710", "712", "740", "74C", "746", "74A", "74B")
 
                 if (clearDtc) {
                     link.send("ATSH 7E0", 100)
