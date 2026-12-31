@@ -11,8 +11,8 @@ android {
         applicationId "sk.tiguan.dpfwidget"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode = (int)(System.currentTimeMillis() / 10000L)
+        versionName = "1.0 (" + new Date().format("dd.MM.yyyy HH:mm") + ")"
     }
 
     compileOptions {
